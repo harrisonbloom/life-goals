@@ -80,9 +80,9 @@ const noteOf = (k) => F[k]?.note ? `<div class="muted xsmall">${esc(F[k].note)}<
 // ---------- derived values (today's log wins over pulled data) ----------
 function val() {
   const w = todays('weight').sort((a, b) => b.ts - a.ts)[0] || latest('weight');
-  // Protein: prefer Google Health when it has today's grams (higher-confidence
-  // food-log breakdown). Otherwise use the on-device quick-log sum. Never add
-  // them together — that would double-count meals logged in both places.
+  // Protein: use a pulled daily total when present. Otherwise use the
+  // on-device quick-log sum. Never add them together — that would double-count
+  // meals logged in both places. Garmin food logs are not imported.
   const proteinLogs = todays('protein');
   const stepLogs = todays('steps').sort((a, b) => b.ts - a.ts);
   const spendLogs = todays('spend');
@@ -145,7 +145,7 @@ function render() {
       <div class="stages">${Object.entries(st).map(([k, m]) => `<span style="width:${m / tot * 100}%;background:${col[k] || '#555'}"></span>`).join('')}</div>
       <div class="legend">${Object.entries(st).map(([k, m]) => `<span><i style="background:${col[k] || '#555'}"></i>${k} ${m}m</span>`).join('')}</div>
       <div class="kv">
-        <div><div class="k">Efficiency</div><div class="v">${num(sl.efficiency_pct)}%</div></div>
+        <div><div class="k">Efficiency</div><div class="v">${num(sl.efficiency_pct)}%${sl.score != null ? ` · score ${num(sl.score)}` : ''}</div></div>
         <div><div class="k">RHR / HRV</div><div class="v">${r && r !== 'locked' ? num(r.value) + ' bpm' : '—'} · ${h && h !== 'locked' ? num(h.value) + ' ms' : '—'}</div><div class="xsmall">${tag(r && r !== 'locked' ? r : null)}</div></div>
       </div>${trackerNote()}`;
   } else {
@@ -275,7 +275,7 @@ function trackerNote() {
   const t = fld('tracker'); if (!t || t === 'locked') return '';
   const v = t.value; const days = t.as_of ? daysBetween(t.as_of, today) : null;
   if (!(days > STALE_DAYS || v.battery_status === 'Empty' || v.battery < 10)) return '';
-  return `<div class="warnbox">⚠️ ${esc(v.device)} last synced ${md(t.as_of)}${v.battery != null ? `, battery ${v.battery}%` : ''}. Charge it and open the Fitbit app to sync sleep, RHR and HRV.</div>`;
+  return `<div class="warnbox">⚠️ ${esc(v.device)} last synced ${md(t.as_of)}${v.battery != null ? `, battery ${v.battery}%` : ''}. Open the Garmin Connect app so the Instinct 3 can sync sleep, RHR and HRV.</div>`;
 }
 
 async function askUnlock() {

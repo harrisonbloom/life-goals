@@ -4,7 +4,7 @@ Plain HTML/CSS/JS, no build step, no dependencies.
 
 - `index.html`, `styles.css`, `app.js`: the app
 - `data.json`: generated each morning by `scripts/build_data.py` (see `REFRESH.md`). Every field carries a source and as-of date. Health, money and calendar numbers are AES-GCM encrypted in `private` and unlock on the device with Harrison's passphrase.
-- `scripts/`: `refresh.sh` (daily entry point), `pull_health.py`, `build_data.py`, `check_public.py`, `config.json` (targets/plan).
+- `scripts/`: `refresh.sh` (daily entry point), `pull_garmin.py`, `build_data.py`, `check_public.py`, `config.json` (targets/plan). `pull_health.py` is retired (Google Health).
 - `manifest.webmanifest`, `service-worker.js`, `icons/`: install and offline support
 - Logs are saved in localStorage (`lg.logs.v1`). Use Export/Import for a JSON backup.
 

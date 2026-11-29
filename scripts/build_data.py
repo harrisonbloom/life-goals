@@ -6,7 +6,7 @@ Usage:
 
 Inputs in --pulls (see REFRESH.md for the connector call behind each one). Each file may be the
 raw connector output, including any wrapper text; the first {...} JSON object is extracted.
-  health.json              scripts/pull_health.py
+  health.json              scripts/pull_garmin.py
   workout_tracker.txt      Drive read_file_content on the Workout tracker sheet
   workout_meta.txt         Drive get_file_metadata on the same sheet (optional)
   finance_accounts.txt     Finance finance_list_accounts
@@ -73,88 +73,98 @@ def local_date(ts):
 # ---------------- health ----------------
 def health_fields(h, today):
     out = {}
-    src = "Google Health (ghealth CLI)"
+    src = "Garmin Connect · Instinct 3 Tactical"
+    food_note = (
+        "Use the on-device quick-log. Google Health food logs were retired; "
+        "Garmin food logs are not imported."
+    )
     if not h or not h.get("auth_ok"):
-        note = "Google Health sign-in expired; re-auth ghealth on the box"
+        note = "Garmin Personal API auth failed; check ~/.config/garmin/connect-personal-api-key"
         for k in ("sleep", "rhr", "hrv", "steps", "steps_7d", "zone2_week",
-                  "calories_in", "calories_in_yesterday", "protein",
                   "calories_burned", "calories_burned_yesterday", "exercise_sessions"):
             out[k] = F(note=note)
+        out["calories_in"] = F(note=food_note)
+        out["calories_in_yesterday"] = F(note=food_note)
+        out["protein"] = F(note=food_note)
         return out
     s = h.get("sleep")
-    if s:
+    if s and s.get("asleep_min") is not None:
         eff = round(100 * s["asleep_min"] / s["in_bed_min"]) if s.get("in_bed_min") else None
-        out["sleep"] = F({"duration_h": round(s["asleep_min"] / 60, 2), "efficiency_pct": eff, "stages_min": s["stages_min"],
-                          "bedtime": s["bedtime"][11:16], "wake": s["wake"][11:16], "night_of": s["night_of"]},
-                         "live", f"{src} · {s.get('source')}", s["wake_date"], "Most recent night synced")
+        sleep_val = {
+            "duration_h": round(s["asleep_min"] / 60, 2),
+            "efficiency_pct": eff,
+            "stages_min": s.get("stages_min") or {},
+            "bedtime": (s.get("bedtime") or "")[11:16],
+            "wake": (s.get("wake") or "")[11:16],
+            "night_of": s.get("night_of"),
+        }
+        if s.get("score") is not None:
+            sleep_val["score"] = s["score"]
+        out["sleep"] = F(sleep_val, "live", src, s.get("wake_date"), "Most recent night synced")
     else:
-        out["sleep"] = F(note="No sleep sessions in the last 60 days")
+        out["sleep"] = F(note="No sleep in Garmin Connect yet. Wear the Instinct 3 overnight and open the Garmin Connect app to sync.")
     r = h.get("rhr")
-    out["rhr"] = F(r["bpm"], "live", f"{src} · {r.get('source')}", r["date"]) if r else F()
+    out["rhr"] = F(r["bpm"], "live", src, r["date"]) if r else F(note="No Garmin resting HR yet")
     v = h.get("hrv")
-    out["hrv"] = F(v["ms"], "live", f"{src} · {v.get('source')}", v["date"]) if v else F()
+    out["hrv"] = F(v["ms"], "live", src, v["date"]) if v else F(note="No Garmin HRV yet")
     days = [d for d in h.get("steps_daily", []) if d["date"] <= today]
     if days:
         last = days[-1]
         note = "Today so far" if last["date"] == today else "Latest full day synced"
-        out["steps"] = F(last["steps"], "live", f"{src} · Apple Health/Fitbit", last["date"], note)
+        out["steps"] = F(last["steps"], "live", src, last["date"], note)
         wk = days[-7:]
         out["steps_7d"] = F(round(sum(d["steps"] for d in wk) / len(wk)), "live", src, last["date"], f"Avg of {len(wk)} days")
         out["steps_series"] = F([d["steps"] for d in days[-14:]], "live", src, last["date"])
     else:
-        out["steps"] = F()
+        out["steps"] = F(note="No Garmin steps yet. Open the Garmin Connect app to sync the Instinct 3.")
+
     ex = h.get("exercise_week") or {}
     devs = h.get("devices") or []
     last_sync = local_date(max((d.get("last_sync") or "" for d in devs), default=""))
-    if ex.get("sessions"):
-        out["zone2_week"] = F(ex["moderate_zone_min"], "live", f"{src} · exercise moderate-HR minutes", today,
-                              f"{ex['sessions']} sessions since {ex['week_start']}")
+    zone_src = "activity HR zone 2" if ex.get("zone2_from") == "activity_hr_zone_2" else "daily moderate intensity minutes"
+    if ex.get("has_intensity") or ex.get("sessions"):
+        out["zone2_week"] = F(ex.get("moderate_zone_min") or 0, "live", f"{src} · {zone_src}", today,
+                              f"{ex.get('sessions', 0)} sessions since {ex.get('week_start', today)}")
     elif last_sync and last_sync >= ex.get("week_start", today):
-        out["zone2_week"] = F(0, "live", src, last_sync, "No workouts recorded this week")
+        out["zone2_week"] = F(0, "live", src, last_sync, "No workouts or Zone 2 minutes recorded this week")
+    elif days or h.get("sleep") or h.get("rhr"):
+        out["zone2_week"] = F(0, "live", src, today, "No workouts or Zone 2 minutes recorded this week")
     else:
-        out["zone2_week"] = F(note=f"Fitbit not synced this week (last sync {last_sync or 'unknown'})")
+        out["zone2_week"] = F(note="No Garmin intensity minutes this week. Open the Garmin Connect app so the Instinct 3 can sync.")
 
-    # Nutrition (calories in + protein) and calories burned are encrypted private fields.
-    # Missing days are not treated as zero. Food names are never stored.
-    src_nut = f"{src} · nutrition-log"
+    # Calories in / protein are not pulled from Garmin. Missing days are not zeros.
+    # Food names are never stored. The app falls back to the on-device quick-log.
     nut = h.get("nutrition") or {}
-    last_nut = nut.get("last_date")
-    last_note = f"; last Google Health food log {last_nut}" if last_nut else "; no food logs in the last 90 days"
     td, yd = nut.get("today") or {}, nut.get("yesterday") or {}
     if td.get("kcal") is not None:
-        out["calories_in"] = F(int(td["kcal"]), "live", src_nut, td["date"],
-                               "Calories logged in the Google Health app today")
+        out["calories_in"] = F(int(td["kcal"]), "live", f"{src} · food log", td["date"],
+                               "Calories logged today")
     else:
-        out["calories_in"] = F(note="No food logged in Google Health today" + last_note)
+        out["calories_in"] = F(note=food_note)
     if yd.get("kcal") is not None:
-        out["calories_in_yesterday"] = F(int(yd["kcal"]), "live", src_nut, yd["date"],
-                                         "Calories logged in the Google Health app yesterday")
+        out["calories_in_yesterday"] = F(int(yd["kcal"]), "live", f"{src} · food log", yd["date"],
+                                         "Calories logged yesterday")
     else:
-        out["calories_in_yesterday"] = F(note="No food logged in Google Health yesterday" + last_note)
-    # Protein: Google Health is the higher-confidence source (identified food entries
-    # with nutrient breakdown). The app uses this for today when present, and falls
-    # back to the on-device quick-log otherwise. The two are never added together,
-    # which would double-count if the same meals were logged in both places.
+        out["calories_in_yesterday"] = F(note=food_note)
     if td.get("protein_g") is not None:
-        out["protein"] = F(int(td["protein_g"]), "live", src_nut, td["date"],
-                           "From Google Health food logs. Quick-log is used only when Health has no protein for today (not added together).")
+        out["protein"] = F(int(td["protein_g"]), "live", f"{src} · food log", td["date"],
+                           "Pulled protein for today. Quick-log is used only when this is missing (not added together).")
     else:
-        out["protein"] = F(note="No protein in Google Health for today" + last_note +
-                           ". Quick-log is the fallback until you log food in Google Health.")
+        out["protein"] = F(note=food_note)
 
     burn = h.get("calories_burned") or {}
     bt, by_ = burn.get("today") or {}, burn.get("yesterday") or {}
-    src_burn = f"{src} · total-calories"
+    src_burn = f"{src} · daily summary"
     if bt.get("kcal") is not None:
         note = "Today so far" if bt.get("date") == today else "Latest full day synced"
         out["calories_burned"] = F(int(bt["kcal"]), "live", src_burn, bt["date"], note)
     else:
-        out["calories_burned"] = F(note="No total-calories (calories burned) for today")
+        out["calories_burned"] = F(note="No Garmin calories burned for today. Open the Garmin Connect app to sync the Instinct 3.")
     if by_.get("kcal") is not None:
         out["calories_burned_yesterday"] = F(int(by_["kcal"]), "live", src_burn, by_["date"],
                                              "Calories burned yesterday")
     else:
-        out["calories_burned_yesterday"] = F(note="No total-calories (calories burned) for yesterday")
+        out["calories_burned_yesterday"] = F(note="No Garmin calories burned for yesterday.")
 
     sess = h.get("exercise_sessions") or {}
     sessions = sess.get("sessions") or []
@@ -163,13 +173,13 @@ def health_fields(h, today):
     clean = [{"date": s["date"], "type": s["type"], "duration_min": s.get("duration_min"),
               "kcal": s.get("kcal")} for s in sessions]
     if clean:
-        out["exercise_sessions"] = F(clean, "live", f"{src} · exercise sessions", today,
+        out["exercise_sessions"] = F(clean, "live", f"{src} · activities", today,
                                      f"{len(clean)} session(s) since {sess.get('week_start', today)}")
     elif last_sess:
-        out["exercise_sessions"] = F([], "live", f"{src} · exercise sessions", today,
+        out["exercise_sessions"] = F([], "live", f"{src} · activities", today,
                                      f"No workouts recorded this week (last session {last_sess})")
     else:
-        out["exercise_sessions"] = F(note="No exercise sessions in the last 60 days")
+        out["exercise_sessions"] = F(note="No Garmin activities in the last 60 days. Open the Garmin Connect app to sync the Instinct 3.")
 
     if devs:
         d = devs[0]
@@ -321,7 +331,7 @@ def main():
     private = {**health_fields(h, today), **finance_fields(a.pulls, today),
                **calendar_fields(load_any(a.pulls / "calendar_events.txt"), today)}
     if h and h.get("weight_latest_date"):
-        public["weight"]["note"] += f"; Google Health last weigh-in {h['weight_latest_date']}"
+        public["weight"]["note"] += f"; Garmin last weigh-in {h['weight_latest_date']}"
 
     data = {
         "schema": 2,

@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
-# Morning refresh: pull Google Health, build data.json from today's pulls, check, commit, push.
+# Morning refresh: pull Garmin Connect health data, build data.json from today's
+# pulls, check, commit, push.
 # Connector pulls (Drive, Finance, Calendar) must already be saved in $PULLS — see REFRESH.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DATE="${1:-$(TZ=America/Los_Angeles date +%F)}"
 PULLS="/workspace/life-goals-pulls/$DATE"
 mkdir -p "$PULLS"
-python3 scripts/pull_health.py --out "$PULLS/health.json" --date "$DATE" || echo "WARN: Google Health pull failed/unauthenticated; health fields will be 'No data yet'"
+# Official Garmin client lives in the box-local venv; pull_garmin.py also adds this to sys.path.
+export PYTHONPATH="/workspace/garmin/.venv/lib/python3.13/site-packages${PYTHONPATH:+:$PYTHONPATH}"
+if python3 scripts/pull_garmin.py --out "$PULLS/health.json" --date "$DATE"; then
+  :
+else
+  echo "WARN: Garmin pull failed; health fields will be 'No data yet' (not a Google Health error)"
+fi
 for f in workout_tracker.txt finance_accounts.txt finance_connections.txt finance_card_tx.txt finance_bank_tx.txt calendar_events.txt; do
   [ -s "$PULLS/$f" ] || echo "WARN: missing $PULLS/$f (its fields will show 'No data yet')"
 done
