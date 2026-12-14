@@ -8,6 +8,11 @@ DATE="${1:-$(TZ=America/Los_Angeles date +%F)}"
 PULLS="/workspace/life-goals-pulls/$DATE"
 mkdir -p "$PULLS"
 # Official Garmin client lives in the box-local venv; pull_garmin.py also adds this to sys.path.
+# A box replacement wipes dot-folders like .venv under /workspace, so recreate the client if missing.
+if [ ! -d /workspace/garmin/.venv/lib/python3.13/site-packages/garmin_personal_api ]; then
+  python3 -m venv /workspace/garmin/.venv && /workspace/garmin/.venv/bin/python -m pip install -q garmin-connect-personal-api-python \
+    || echo "WARN: could not reinstall garmin-connect-personal-api-python"
+fi
 export PYTHONPATH="/workspace/garmin/.venv/lib/python3.13/site-packages${PYTHONPATH:+:$PYTHONPATH}"
 if python3 scripts/pull_garmin.py --out "$PULLS/health.json" --date "$DATE"; then
   :
