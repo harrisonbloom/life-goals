@@ -192,7 +192,8 @@ def health_fields(h, today):
 def split_field(txt, meta, today):
     if not txt:
         return F(note="Workout tracker not read")
-    content = txt.get("fileContent", "") if isinstance(txt, dict) else ""
+    # Drive read_file_content returns the sheet under "content" (older pulls also had "fileContent").
+    content = (txt.get("fileContent") or txt.get("content") or "") if isinstance(txt, dict) else ""
     split, day = {}, None
     for line in content.splitlines():
         cells = [c.strip() for c in line.split(",")]
