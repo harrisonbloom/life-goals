@@ -196,7 +196,12 @@ def split_field(txt, meta, today):
     content = (txt.get("fileContent") or txt.get("content") or "") if isinstance(txt, dict) else ""
     split, day = {}, None
     for line in content.splitlines():
-        cells = [c.strip() for c in line.split(",")]
+        stripped = line.strip()
+        # Drive returns the sheet either as CSV or as a Markdown table.
+        if stripped.startswith("|") and stripped.endswith("|"):
+            cells = [c.strip() for c in stripped[1:-1].split("|")]
+        else:
+            cells = [c.strip() for c in line.split(",")]
         if len(cells) > 2 and cells[1] == "Day" and cells[2] in DAYS:
             day = cells[2][:3]
         elif day and len(cells) > 2 and cells[1] == "Focus":

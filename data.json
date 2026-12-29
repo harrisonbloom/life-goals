@@ -68,6 +68,11 @@
   }
  ],
  "split": {
+  "Mon": "Chest / Biceps",
+  "Tue": "Legs / Abs",
+  "Wed": "Back / Shoulder",
+  "Thu": "Chest / Biceps",
+  "Fri": "Back / Triceps",
   "Sat": "Rest or Zone 2",
   "Sun": "Rest or Zone 2"
  },
@@ -78,6 +83,11 @@
  "fields": {
   "split": {
    "value": {
+    "Mon": "Chest / Biceps",
+    "Tue": "Legs / Abs",
+    "Wed": "Back / Shoulder",
+    "Thu": "Chest / Biceps",
+    "Fri": "Back / Triceps",
     "Sat": "Rest or Zone 2",
     "Sun": "Rest or Zone 2"
    },
